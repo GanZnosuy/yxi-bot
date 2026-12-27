@@ -9,6 +9,21 @@ import { startHealthServer, type HealthServerHandle } from './healthServer.js';
 import { SettingsStore } from './store.js';
 import { checkFfmpeg } from './tts.js';
 
+async function resolveFfmpegPath(preferred: string): Promise<{ path: string; version: string }> {
+  try {
+    const version = await checkFfmpeg(preferred);
+    return { path: preferred, version };
+  } catch {
+    const mod = (await import('ffmpeg-static')) as unknown as { default?: string | null };
+    const staticPath = mod.default;
+    if (!staticPath) {
+      throw new Error(`ffmpeg not found at "${preferred}" and ffmpeg-static binary is unavailable.`);
+    }
+    const version = await checkFfmpeg(staticPath);
+    return { path: staticPath, version };
+  }
+}
+
 async function main(): Promise<void> {
   try {
     setPriority(0, osConstants.priority.PRIORITY_ABOVE_NORMAL);
@@ -16,8 +31,8 @@ async function main(): Promise<void> {
     // Ignore if OS restricts process priority elevation.
   }
   const config = loadConfig();
-  const ffmpegVersion = await checkFfmpeg(config.ffmpegPath);
-  console.log(`ffmpeg ready: ${ffmpegVersion}`);
+  const ffmpeg = await resolveFfmpegPath(config.ffmpegPath);
+  console.log(`ffmpeg ready (${ffmpeg.path}): ${ffmpeg.version}`);
 
   if (!generateDependencyReport().includes('@snazzah/davey')) {
     console.warn('Warning: @snazzah/davey not detected in voice dependency report.');
@@ -25,7 +40,7 @@ async function main(): Promise<void> {
 
   const store = new SettingsStore(config.dataFile);
   const manager = new VoiceAnnouncerManager(store, {
-    ffmpegPath: config.ffmpegPath,
+    ffmpegPath: ffmpeg.path,
     ttsLang: config.ttsLang,
     idleLeaveMs: config.idleLeaveMs,
     cacheDir: join(dirname(config.dataFile), 'audio-cache'),

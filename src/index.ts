@@ -1,0 +1,118 @@
+import { constants as osConstants, setPriority } from 'node:os';
+import { dirname, join } from 'node:path';
+import { generateDependencyReport } from '@discordjs/voice';
+import { Client, Events, GatewayIntentBits } from 'discord.js';
+import { VoiceAnnouncerManager } from './announcer.js';
+import { createInteractionHandler, registerCommands } from './commands.js';
+import { loadConfig } from './config.js';
+import { startHealthServer, type HealthServerHandle } from './healthServer.js';
+import { SettingsStore } from './store.js';
+import { checkFfmpeg } from './tts.js';
+
+async function main(): Promise<void> {
+  try {
+    setPriority(0, osConstants.priority.PRIORITY_ABOVE_NORMAL);
+  } catch {
+    // Ignore if OS restricts process priority elevation.
+  }
+  const config = loadConfig();
+  const ffmpegVersion = await checkFfmpeg(config.ffmpegPath);
+  console.log(`ffmpeg ready: ${ffmpegVersion}`);
+
+  if (!generateDependencyReport().includes('@snazzah/davey')) {
+    console.warn('Warning: @snazzah/davey not detected in voice dependency report.');
+  }
+
+  const store = new SettingsStore(config.dataFile);
+  const manager = new VoiceAnnouncerManager(store, {
+    ffmpegPath: config.ffmpegPath,
+    ttsLang: config.ttsLang,
+    idleLeaveMs: config.idleLeaveMs,
+    cacheDir: join(dirname(config.dataFile), 'audio-cache'),
+  });
+
+  let isReady = false;
+  let healthServer: HealthServerHandle | null = null;
+  if (config.port !== undefined) {
+    healthServer = await startHealthServer(config.port, () => ({
+      ready: isReady,
+      activeGuilds: manager.getActiveGuildCount(),
+    }));
+    console.log(`Health server listening on port ${healthServer.port}`);
+  }
+
+  const client = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
+  });
+
+  const onInteraction = createInteractionHandler(
+    store,
+    manager,
+    {
+      baseUrl: config.museBaseUrl,
+      model: config.museModel,
+      apiKey: config.museApiKey,
+      apiKeyFile: config.museApiKeyFile,
+      timeoutMs: config.museTimeoutMs,
+      imageProvider: config.imageProvider,
+      pollinationsApiKey: config.pollinationsApiKey,
+    },
+    config.discordClientId,
+  );
+
+  client.once(Events.ClientReady, async (readyClient) => {
+    isReady = true;
+    console.log(`Voice Announcer Bot online as ${readyClient.user.tag}`);
+    void manager.prewarmAll(readyClient.guilds.cache).catch((error) => {
+      console.warn('Warning: audio pre-warm failed:', error);
+    });
+    try {
+      await registerCommands(config);
+    } catch (error) {
+      console.error('Warning: auto command registration failed:', error);
+    }
+  });
+
+  client.on(Events.GuildCreate, (guild) => {
+    console.log(`Joined new guild: ${guild.name} (${guild.id})`);
+    void manager.getOrCreate(guild.id).prewarmTawaClips();
+  });
+
+  client.on(Events.VoiceStateUpdate, (oldState, newState) => {
+    manager.getOrCreate(oldState.guild.id).handleVoiceStateUpdate(oldState, newState);
+  });
+
+  client.on(Events.InteractionCreate, (interaction) => {
+    onInteraction(interaction).catch((error) => {
+      console.error('Unhandled interaction error:', error);
+    });
+  });
+
+  let shuttingDown = false;
+  const shutdown = async () => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+    console.log('Shutting down voice announcer bot...');
+    manager.stopAll();
+    if (healthServer) {
+      await healthServer.close().catch(() => {});
+    }
+    client.destroy();
+    process.exit(0);
+  };
+
+  process.once('SIGINT', () => void shutdown());
+  process.once('SIGTERM', () => void shutdown());
+  process.on('unhandledRejection', (reason) => {
+    console.error('Unhandled rejection:', reason);
+  });
+
+  await client.login(config.discordToken);
+}
+
+main().catch((error) => {
+  console.error('Fatal startup error:', error instanceof Error ? error.message : error);
+  process.exit(1);
+});

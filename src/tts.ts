@@ -22,7 +22,7 @@ export interface VoicePreset {
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 export const TAWA_ASSETS_DIR = join(MODULE_DIR, '..', 'assets', 'tawa');
-export const AUDIO_CACHE_VERSION = 'v3';
+export const AUDIO_CACHE_VERSION = 'v4';
 
 const OPUS_ENCODE_ARGS = [
   '-c:a',
@@ -33,6 +33,8 @@ const OPUS_ENCODE_ARGS = [
   'constrained',
   '-application',
   'audio',
+  '-compression_level',
+  '5',
   '-frame_duration',
   '20',
   '-ar',
@@ -45,7 +47,7 @@ const OPUS_ENCODE_ARGS = [
 ] as const;
 
 const SILENCE_TRIM =
-  'silenceremove=start_periods=1:start_threshold=-35dB:detection=peak,areverse,silenceremove=start_periods=1:start_threshold=-35dB:detection=peak,areverse';
+  'silenceremove=start_periods=1:start_threshold=-35dB:stop_periods=-1:stop_duration=0.22:stop_threshold=-38dB:detection=peak';
 
 const JAPANESE_ANIME_FILTER =
   `aresample=48000,asetrate=56640,aresample=48000,atempo=1.08,treble=g=2.5:f=4000,${SILENCE_TRIM}`;
@@ -241,7 +243,7 @@ function transcodeToOggBuffer(
   stdinBytes?: Buffer,
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const proc = spawn(ffmpegPath, [...args], {
+    const proc = spawn(ffmpegPath, ['-threads', '1', ...args], {
       shell: false,
       windowsHide: true,
       stdio: [stdinBytes ? 'pipe' : 'ignore', 'pipe', 'pipe'],

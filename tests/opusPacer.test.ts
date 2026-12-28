@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { playOpusFramesPaced, SILENCE_FRAME, type OpusPacketSink } from '../src/opusPacer.js';
+import {
+  playOpusFramesPaced,
+  resolvePacerMode,
+  SILENCE_FRAME,
+  type OpusPacketSink,
+} from '../src/opusPacer.js';
 
 function createMockSink(ready = true) {
   const sent: Buffer[] = [];
@@ -88,5 +93,35 @@ describe('opusPacer', () => {
     expect(elapsed).toBeLessThan(100);
     expect(sent.length).toBeLessThan(10);
     expect(speakingChanges.at(-1)).toBe(false);
+  });
+
+  it('resolves pacer mode by platform and explicit override', () => {
+    expect(resolvePacerMode('auto', 'linux')).toBe('sleep');
+    expect(resolvePacerMode('auto', 'darwin')).toBe('sleep');
+    expect(resolvePacerMode('auto', 'win32')).toBe('hybrid');
+    expect(resolvePacerMode('sleep', 'win32')).toBe('sleep');
+    expect(resolvePacerMode('hybrid', 'linux')).toBe('hybrid');
+  });
+
+  it('dispatches all frames in sleep mode without calling setImmediate', async () => {
+    const immSpy = vi.spyOn(globalThis, 'setImmediate');
+    try {
+      const { sink, sent } = createMockSink();
+      const frames = Array.from({ length: 8 }, (_, i) => Buffer.from([0xfc, i]));
+
+      const ctrl = playOpusFramesPaced(sink, frames, undefined, {
+        trailingSilenceFrames: 2,
+        mode: 'sleep',
+      });
+      const stats = await ctrl.done;
+
+      expect(stats.aborted).toBe(false);
+      expect(stats.underruns).toBe(0);
+      expect(stats.framesSent).toBe(10);
+      expect(sent).toHaveLength(10);
+      expect(immSpy).not.toHaveBeenCalled();
+    } finally {
+      immSpy.mockRestore();
+    }
   });
 });

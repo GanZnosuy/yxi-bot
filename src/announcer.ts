@@ -49,11 +49,11 @@ interface PreparedAudio {
 
 const DEDUP_WINDOW_MS = 1_200;
 const STALE_JOB_MAX_AGE_MS = 4_000;
-const READY_TIMEOUT_MS = 12_000;
+const READY_TIMEOUT_MS = 4_500;
 const DAVE_READY_TIMEOUT_MS = 1_500;
 const DAVE_POLL_INTERVAL_MS = 25;
 const FALLBACK_LEAD_IN_MS = 20;
-const RETRY_DELAY_MS = 400;
+const RETRY_DELAY_MS = 200;
 
 interface DaveNetworkingLike {
   state?: {
@@ -243,7 +243,7 @@ export class GuildVoiceAnnouncer {
   private connectToChannel(voiceChannel: VoiceBasedChannel): VoiceConnection {
     if (
       this.connection &&
-      this.connection.state.status !== VoiceConnectionStatus.Destroyed &&
+      this.connection.state.status === VoiceConnectionStatus.Ready &&
       this.voiceChannelId === voiceChannel.id
     ) {
       return this.connection;
@@ -276,14 +276,19 @@ export class GuildVoiceAnnouncer {
 
     connection.on('error', (error) => {
       console.error(`[Guild ${this.guildId}] VoiceConnection error:`, error.message);
+      if (
+        /Cannot perform IP discovery/i.test(error.message) &&
+        !this.processing &&
+        this.queue.length === 0 &&
+        this.connection === connection
+      ) {
+        this.leave();
+      }
     });
 
     connection.on(VoiceConnectionStatus.Disconnected, async () => {
       try {
-        await Promise.race([
-          entersState(connection, VoiceConnectionStatus.Signalling, 5_000),
-          entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
-        ]);
+        await entersState(connection, VoiceConnectionStatus.Ready, 5_000);
       } catch {
         if (this.connection === connection) {
           this.leave();
@@ -445,6 +450,26 @@ export class GuildVoiceAnnouncer {
     return warmed;
   }
 
+  async prewarmMemberLeave(spokenName: string): Promise<void> {
+    const settings = this.store.getGuild(this.guildId);
+    const preset = getVoicePreset(settings.voiceStyle, this.options.ttsLang);
+    if (!settings.announceLeave || preset.useTawaClipOnly) {
+      return;
+    }
+    const leaveText = formatAnnouncementText(settings.leaveTemplate, spokenName);
+    try {
+      await this.getOrBuildTtsFrames(
+        settings.voiceStyle,
+        preset.lang,
+        leaveText,
+        preset.audioFilter,
+      );
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.warn(`[Guild ${this.guildId}] Member leave pre-warm failed (${spokenName}): ${msg}`);
+    }
+  }
+
   async prewarmMemberName(spokenName: string): Promise<void> {
     const settings = this.store.getGuild(this.guildId);
     const preset = getVoicePreset(settings.voiceStyle, this.options.ttsLang);
@@ -460,20 +485,7 @@ export class GuildVoiceAnnouncer {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[Guild ${this.guildId}] Member join pre-warm failed (${spokenName}): ${msg}`);
     }
-    if (settings.announceLeave) {
-      const leaveText = formatAnnouncementText(settings.leaveTemplate, spokenName);
-      try {
-        await this.getOrBuildTtsFrames(
-          settings.voiceStyle,
-          preset.lang,
-          leaveText,
-          preset.audioFilter,
-        );
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        console.warn(`[Guild ${this.guildId}] Member leave pre-warm failed (${spokenName}): ${msg}`);
-      }
-    }
+    await this.prewarmMemberLeave(spokenName);
   }
 
   private async prepareAudioHandle(job: AnnouncementJob): Promise<PreparedAudio> {
@@ -675,6 +687,10 @@ export class GuildVoiceAnnouncer {
           console.log(
             `[Guild ${this.guildId}] Announced [${job.eventType}] "${job.text}" | queueWait=${queueWaitMs}ms connect=${connection.connectMs}ms dave=${daveInfo.daveMs}ms audio=${prepared.audioMs}ms startTotal=${startTotalMs}ms jitterMax=${stats.maxJitterMs.toFixed(2)}ms underruns=${stats.underruns} aborted=${stats.aborted} cache=${prepared.cacheMode} daveProto=${daveInfo.protocolVersion} e2ee=${daveInfo.hasPrivacyCode ? 'OK' : 'OFF'}`,
           );
+
+          if (job.eventType === 'join' && this.queue.length === 0 && job.spokenName) {
+            void this.prewarmMemberLeave(job.spokenName);
+          }
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
           console.error(`[Guild ${this.guildId}] TTS announce error:`, msg);
@@ -717,8 +733,6 @@ export class GuildVoiceAnnouncer {
 
     let joinJob: AnnouncementJob | null = null;
     if (newState.channel) {
-      // Pre-warm both join & leave phrases in background so real leaves hit RAM in 0ms.
-      void this.prewarmMemberName(spokenName);
       const otherHumans = countHumanMembers(newState.channel, member.id);
       if (!settings.onlyWhenOthersPresent || otherHumans >= 1) {
         const dedupKey = `join:${newState.channel.id}:${member.id}`;
@@ -734,6 +748,10 @@ export class GuildVoiceAnnouncer {
             createdAt: Date.now(),
           };
         }
+      }
+      // Pre-warm only when idle (no join playback queued) so ffmpeg never competes with live audio.
+      if (!joinJob) {
+        void this.prewarmMemberName(spokenName);
       }
     }
 

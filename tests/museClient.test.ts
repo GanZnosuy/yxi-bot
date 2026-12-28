@@ -134,4 +134,27 @@ describe('museClient', () => {
       summarizeWithMuse('chat', { channelName: 'chung', messageCount: 1 }, cfg, emptyFetch),
     ).rejects.toThrow(/không trả về nội dung/);
   });
+
+  it('sends OpenRouter headers and includes safe upstream detail on HTTP 401', async () => {
+    const cfg: MuseConfig = {
+      baseUrl: 'https://openrouter.ai/api/v1',
+      model: 'meta-llama/llama-3.3-70b-instruct:free',
+      apiKey: 'test-key',
+      apiKeyFile: '',
+      timeoutMs: 5_000,
+    };
+    const unauthorizedFetch = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({ error: { message: 'User not found sk-secret-123' } }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    await expect(
+      summarizeWithMuse('chat', { channelName: 'chung', messageCount: 1 }, cfg, unauthorizedFetch),
+    ).rejects.toThrow(/HTTP 401: User not found \[REDACTED\]/);
+
+    const headers = unauthorizedFetch.mock.calls[0][1]?.headers as Record<string, string>;
+    expect(headers['HTTP-Referer']).toBe('https://github.com/GanZnosuy/yxi-bot');
+    expect(headers['X-Title']).toBe('Yxi Discord Bot');
+  });
 });

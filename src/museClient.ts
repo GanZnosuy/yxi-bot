@@ -32,6 +32,35 @@ export interface SummaryResult {
 const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 const RETRY_DELAY_MS = 800;
 
+export const AI_CLIENT_HEADERS = {
+  'HTTP-Referer': 'https://github.com/GanZnosuy/yxi-bot',
+  'X-Title': 'Yxi Discord Bot',
+} as const;
+
+export async function readSafeErrorDetail(response: Response, maxChars = 140): Promise<string> {
+  try {
+    const raw = (await response.text()).trim();
+    if (!raw) {
+      return '';
+    }
+    let detail = raw;
+    if (raw.startsWith('{')) {
+      const parsed = JSON.parse(raw) as { error?: { message?: unknown } | string; message?: unknown };
+      if (typeof parsed.error === 'string') {
+        detail = parsed.error;
+      } else if (parsed.error && typeof parsed.error.message === 'string') {
+        detail = parsed.error.message;
+      } else if (typeof parsed.message === 'string') {
+        detail = parsed.message;
+      }
+    }
+    const clean = detail.replace(/\s+/g, ' ').replace(/(?:sk-|Bearer\s+)\S+/gi, '[REDACTED]').trim();
+    return clean.length > maxChars ? `${clean.slice(0, maxChars - 3)}...` : clean;
+  } catch {
+    return '';
+  }
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -130,6 +159,7 @@ export async function summarizeWithMuse(
         headers: {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
+          ...AI_CLIENT_HEADERS,
         },
         body: payload,
         signal: AbortSignal.timeout(config.timeoutMs),
@@ -140,7 +170,8 @@ export async function summarizeWithMuse(
           await delay(RETRY_DELAY_MS);
           continue;
         }
-        throw new Error(`Muse2API trả về lỗi HTTP ${response.status}.`);
+        const detail = await readSafeErrorDetail(response);
+        throw new Error(`Muse2API trả về lỗi HTTP ${response.status}${detail ? `: ${detail}` : ''}.`);
       }
 
       const data = (await response.json()) as ChatCompletionResponse;

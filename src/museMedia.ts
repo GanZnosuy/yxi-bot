@@ -1,4 +1,9 @@
-import { resolveMuseApiKey, type MuseConfig } from './museClient.js';
+import {
+  AI_CLIENT_HEADERS,
+  readSafeErrorDetail,
+  resolveMuseApiKey,
+  type MuseConfig,
+} from './museClient.js';
 
 export type ImageSize = '1024x1024' | '1024x1792' | '1792x1024';
 
@@ -136,6 +141,7 @@ export async function askMuseChat(
         headers: {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
+          ...AI_CLIENT_HEADERS,
         },
         body: payload,
         signal: AbortSignal.timeout(config.timeoutMs),
@@ -146,7 +152,8 @@ export async function askMuseChat(
           await delay(800);
           continue;
         }
-        throw new Error(`Muse2API trả về lỗi HTTP ${response.status}.`);
+        const detail = await readSafeErrorDetail(response);
+        throw new Error(`Muse2API trả về lỗi HTTP ${response.status}${detail ? `: ${detail}` : ''}.`);
       }
 
       const data = (await response.json()) as ChatCompletionResponse;
@@ -425,7 +432,7 @@ export async function enhanceImagePromptWithMuse(
   } = {},
 ): Promise<string> {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? (options.referenceImageDataUrl ? 20_000 : 12_000);
+  const timeoutMs = options.timeoutMs ?? (options.referenceImageDataUrl ? 15_000 : 5_000);
   try {
     const apiKey = resolveMuseApiKey(config);
     const url = `${config.baseUrl.replace(/\/+$/, '')}/chat/completions`;
@@ -444,6 +451,7 @@ export async function enhanceImagePromptWithMuse(
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
+        ...AI_CLIENT_HEADERS,
       },
       body: JSON.stringify({
         model: config.model,

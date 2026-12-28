@@ -252,4 +252,49 @@ describe('GuildVoiceAnnouncer leave handling', () => {
     expect(internal.queue[1].userId).toBe('u1');
     expect(internal.queue[1].text).toBe('ようこそ、An さま');
   });
+
+  it('defers prewarmMemberName when a join announcement is queued and warms on solo join', () => {
+    const dir = makeTempDir();
+    const store = new SettingsStore(join(dir, 'settings.json'));
+    const announcer = new GuildVoiceAnnouncer('g1', store, {
+      ffmpegPath: 'ffmpeg',
+      ttsLang: 'ja',
+      idleLeaveMs: 60_000,
+    });
+
+    const prewarmSpy = vi.spyOn(announcer, 'prewarmMemberName').mockResolvedValue();
+    const internal = announcer as unknown as {
+      enqueue: (guild: Guild, job: AnnouncementJob) => void;
+    };
+    const enqueueSpy = vi.spyOn(internal, 'enqueue').mockImplementation(() => {});
+
+    const joiner = makeMember('u1', 'An');
+    const other = makeMember('u2', 'Binh');
+    const emptyOld = {
+      guild: { id: 'g1' },
+      channelId: null,
+      channel: null,
+      member: joiner,
+    } as unknown as VoiceState;
+
+    // Join with another human present -> joinJob queued, do NOT pre-warm synchronously.
+    announcer.handleVoiceStateUpdate(emptyOld, {
+      guild: { id: 'g1' },
+      channelId: 'vc1',
+      channel: makeChannel('vc1', [joiner, other]),
+      member: joiner,
+    } as unknown as VoiceState);
+    expect(enqueueSpy).toHaveBeenCalledTimes(1);
+    expect(prewarmSpy).not.toHaveBeenCalled();
+
+    // Solo join (onlyWhenOthersPresent defaults to true) -> no joinJob, warm while idle.
+    announcer.handleVoiceStateUpdate(emptyOld, {
+      guild: { id: 'g1' },
+      channelId: 'vc2',
+      channel: makeChannel('vc2', [joiner]),
+      member: joiner,
+    } as unknown as VoiceState);
+    expect(enqueueSpy).toHaveBeenCalledTimes(1);
+    expect(prewarmSpy).toHaveBeenCalledWith('An');
+  });
 });

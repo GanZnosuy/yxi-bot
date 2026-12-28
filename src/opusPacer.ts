@@ -25,10 +25,26 @@ export interface PlaybackController {
   abort(): void;
 }
 
+export type PacerMode = 'auto' | 'sleep' | 'hybrid';
+
 export interface PacerOptions {
   readonly trailingSilenceFrames?: number;
   readonly bridgeSilenceFrames?: number;
   readonly maxWaitFrames?: number;
+  readonly mode?: PacerMode;
+}
+
+export function resolvePacerMode(
+  mode: PacerMode = 'auto',
+  platform: NodeJS.Platform = process.platform,
+): 'sleep' | 'hybrid' {
+  if (mode === 'sleep') {
+    return 'sleep';
+  }
+  if (mode === 'hybrid') {
+    return 'hybrid';
+  }
+  return platform === 'win32' ? 'hybrid' : 'sleep';
 }
 
 export function createVoiceConnectionSink(connection: VoiceConnection): OpusPacketSink {
@@ -53,7 +69,8 @@ export function playOpusFramesPaced(
 ): PlaybackController {
   const trailingSilenceFrames = options.trailingSilenceFrames ?? 5;
   const bridgeSilenceFrames = options.bridgeSilenceFrames ?? 1;
-  const maxWaitFrames = options.maxWaitFrames ?? 75;
+  const maxWaitFrames = options.maxWaitFrames ?? 125;
+  const effectiveMode = resolvePacerMode(options.mode);
 
   let aborted = false;
   let settled = false;
@@ -191,7 +208,15 @@ export function playOpusFramesPaced(
         return;
       }
       const remMs = Number(targetNs - process.hrtime.bigint()) / 1e6;
-      if (remMs <= SPIN_THRESHOLD_MS) {
+      if (effectiveMode === 'sleep') {
+        if (remMs <= 1.0) {
+          dispatchNext();
+        } else if (remMs > 3.0) {
+          timeoutHandle = setTimeout(waitLoop, Math.floor(remMs - 1.5));
+        } else {
+          timeoutHandle = setTimeout(waitLoop, 1);
+        }
+      } else if (remMs <= SPIN_THRESHOLD_MS) {
         dispatchNext();
       } else if (remMs > TIMEOUT_THRESHOLD_MS) {
         timeoutHandle = setTimeout(waitLoop, 1);

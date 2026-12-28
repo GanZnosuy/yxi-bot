@@ -74,6 +74,17 @@ describe('museMedia', () => {
     await expect(askMuseChat('Hi', cfg, { fetchImpl: downFetch })).rejects.toThrow(
       /Không kết nối được Muse2API/,
     );
+
+    const headers = fetchMock.mock.calls[0][1]?.headers as Record<string, string>;
+    expect(headers['HTTP-Referer']).toBe('https://github.com/GanZnosuy/yxi-bot');
+    expect(headers['X-Title']).toBe('Yxi Discord Bot');
+
+    const unauthFetch = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify({ error: { message: 'Invalid API key' } }), { status: 401 }),
+    );
+    await expect(askMuseChat('Hi', cfg, { fetchImpl: unauthFetch })).rejects.toThrow(
+      /HTTP 401: Invalid API key/,
+    );
   });
 
   it('polls async image generation task and downloads resulting PNG', async () => {

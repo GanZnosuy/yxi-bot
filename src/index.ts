@@ -73,6 +73,7 @@ async function main(): Promise<void> {
       pollinationsApiKey: config.pollinationsApiKey,
     },
     config.discordClientId,
+    { aiMode: config.aiMode },
   );
 
   client.once(Events.ClientReady, async (readyClient) => {

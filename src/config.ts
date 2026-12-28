@@ -20,6 +20,8 @@ const optionalNonEmptyString = z
   .optional()
   .transform((value) => (value && value.length > 0 ? value : undefined));
 
+export type AiMode = 'auto' | 'local_only' | 'disabled';
+
 const configSchema = z.object({
   DISCORD_TOKEN: z.string().trim().min(1, 'DISCORD_TOKEN is required'),
   DISCORD_CLIENT_ID: z.string().trim().min(1, 'DISCORD_CLIENT_ID is required'),
@@ -66,6 +68,10 @@ const configSchema = z.object({
     .optional()
     .default('pollinations'),
   POLLINATIONS_API_KEY: optionalNonEmptyString,
+  AI_MODE: z
+    .enum(['auto', 'local_only', 'disabled'])
+    .optional()
+    .default('auto'),
 });
 
 export interface BotConfig {
@@ -84,6 +90,7 @@ export interface BotConfig {
   readonly museTimeoutMs: number;
   readonly imageProvider: 'pollinations' | 'muse';
   readonly pollinationsApiKey?: string;
+  readonly aiMode: AiMode;
 }
 
 export function parseConfig(env: NodeJS.ProcessEnv): BotConfig {
@@ -117,6 +124,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): BotConfig {
     museTimeoutMs: parsed.data.MUSE_TIMEOUT_MS,
     imageProvider: parsed.data.IMAGE_PROVIDER,
     pollinationsApiKey: parsed.data.POLLINATIONS_API_KEY,
+    aiMode: parsed.data.AI_MODE,
   };
 }
 

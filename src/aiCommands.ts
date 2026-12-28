@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import {
   AttachmentBuilder,
   EmbedBuilder,
@@ -6,6 +7,7 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from 'discord.js';
+import type { AiMode } from './config.js';
 import { summarizeWithMuse, type MuseConfig } from './museClient.js';
 import {
   askMuseChat,
@@ -34,6 +36,80 @@ const chatCooldowns = new ChannelCooldownTracker(10_000);
 const PROGRESS_EDIT_THROTTLE_MS = 6_000;
 const MAX_VIDEO_UPLOAD_BYTES = 24 * 1024 * 1024;
 const MAX_EMBED_DESC = 4_090;
+export const LOCAL_WORKER_WAIT_MS = 900;
+export const AI_COMMAND_NAMES: ReadonlySet<string> = new Set([
+  'tomtat',
+  'taoanh',
+  'taovideo',
+  'hoi',
+]);
+
+export interface AiCommandOptions {
+  readonly aiMode?: AiMode;
+  readonly waitMs?: number;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function isAlreadyAcknowledgedError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  const code = (error as { code?: unknown }).code;
+  if (code === 40060 || code === '40060' || code === 10062 || code === '10062') {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return /already been acknowledged|unknown interaction/i.test(message);
+}
+
+export function hasConfiguredAiKey(
+  museConfig: Pick<MuseConfig, 'apiKey' | 'apiKeyFile'>,
+): boolean {
+  if (museConfig.apiKey?.trim()) {
+    return true;
+  }
+  return Boolean(museConfig.apiKeyFile && existsSync(museConfig.apiKeyFile));
+}
+
+async function safeDeferReply(
+  interaction: ChatInputCommandInteraction,
+  ephemeral = false,
+): Promise<boolean> {
+  try {
+    await interaction.deferReply(ephemeral ? { flags: MessageFlags.Ephemeral } : {});
+    return true;
+  } catch (error) {
+    if (isAlreadyAcknowledgedError(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+async function replyWhenLocalOffline(
+  interaction: ChatInputCommandInteraction,
+  waitMs: number,
+): Promise<void> {
+  if (waitMs > 0) {
+    await delay(waitMs);
+  }
+  if (interaction.replied || interaction.deferred) {
+    return;
+  }
+  try {
+    await interaction.reply({
+      content: '💤 Máy tính đang tắt nên Muse AI tạm nghỉ. Voice Tawa vẫn hoạt động 24/7!',
+      flags: MessageFlags.Ephemeral,
+    });
+  } catch (error) {
+    if (!isAlreadyAcknowledgedError(error)) {
+      throw error;
+    }
+  }
+}
 
 const SIZE_LABELS: Readonly<Record<ImageSize, string>> = {
   '1024x1024': 'Vuông 1:1',
@@ -165,9 +241,10 @@ export async function handleAiCommand(
   interaction: ChatInputCommandInteraction,
   museConfig: MuseConfig | undefined,
   discordClientId: string | undefined,
+  options: AiCommandOptions = {},
 ): Promise<boolean> {
   const name = interaction.commandName;
-  if (name !== 'tomtat' && name !== 'taoanh' && name !== 'taovideo' && name !== 'hoi') {
+  if (!AI_COMMAND_NAMES.has(name)) {
     return false;
   }
   if (!museConfig) {
@@ -175,6 +252,25 @@ export async function handleAiCommand(
       content: '⚠️ Tính năng Muse AI chưa được cấu hình.',
       flags: MessageFlags.Ephemeral,
     });
+    return true;
+  }
+
+  const aiMode = options.aiMode ?? 'auto';
+  if (aiMode === 'disabled') {
+    try {
+      await interaction.reply({
+        content: '💤 Tính năng AI hiện đang tắt. Voice Tawa vẫn hoạt động 24/7!',
+        flags: MessageFlags.Ephemeral,
+      });
+    } catch (error) {
+      if (!isAlreadyAcknowledgedError(error)) {
+        throw error;
+      }
+    }
+    return true;
+  }
+  if (aiMode === 'local_only' || (aiMode === 'auto' && !hasConfiguredAiKey(museConfig))) {
+    await replyWhenLocalOffline(interaction, options.waitMs ?? LOCAL_WORKER_WAIT_MS);
     return true;
   }
 
@@ -234,7 +330,9 @@ async function runSummarize(
   const isPublic = interaction.options.getBoolean('cong_khai') ?? false;
   const channelName = 'name' in channel && typeof channel.name === 'string' ? channel.name : 'kenh';
 
-  await interaction.deferReply(isPublic ? {} : { flags: MessageFlags.Ephemeral });
+  if (!(await safeDeferReply(interaction, !isPublic))) {
+    return;
+  }
 
   try {
     const fetched = await fetchChannelMessages(channel, { limit, timeframe });
@@ -307,7 +405,9 @@ async function runGenerateImage(
   const refAttachment = interaction.options.getAttachment('anh_mau');
   const transparent = interaction.options.getBoolean('tach_nen') ?? false;
 
-  await interaction.deferReply();
+  if (!(await safeDeferReply(interaction))) {
+    return;
+  }
   await interaction.editReply(`🎨 Đang chuẩn bị vẽ ảnh... (${SIZE_LABELS[size]}${transparent ? ' • Tách nền' : ''})`);
 
   let lastEditAt = Date.now();
@@ -375,7 +475,9 @@ async function runGenerateVideo(
   const firstFrame = interaction.options.getAttachment('anh_dau');
   const duration = interaction.options.getInteger('thoi_luong') ?? undefined;
 
-  await interaction.deferReply();
+  if (!(await safeDeferReply(interaction))) {
+    return;
+  }
   await interaction.editReply('🎬 Đang gửi yêu cầu tạo video (có thể mất 30–120s)...');
 
   let lastEditAt = Date.now();
@@ -435,7 +537,9 @@ async function runAskMuse(
   const imageAttachment = interaction.options.getAttachment('anh');
   const isPrivate = interaction.options.getBoolean('rieng_tu') ?? false;
 
-  await interaction.deferReply(isPrivate ? { flags: MessageFlags.Ephemeral } : {});
+  if (!(await safeDeferReply(interaction, isPrivate))) {
+    return;
+  }
 
   try {
     const imageDataUrl = imageAttachment

@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js",
+    "start:ai-worker": "node dist/localAiWorker.js",
     "test": "vitest run --configLoader native",
     "test:coverage": "vitest run --configLoader native --coverage"
   },

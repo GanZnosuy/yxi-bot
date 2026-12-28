@@ -22,6 +22,7 @@ describe('parseConfig', () => {
       museTimeoutMs: 90_000,
       imageProvider: 'pollinations',
       pollinationsApiKey: undefined,
+      aiMode: 'auto',
     });
     expect(cfg.museApiKeyFile).toContain('api_key');
   });
@@ -57,5 +58,12 @@ describe('parseConfig', () => {
     expect(cfg.museBaseUrl).toBe('https://generativelanguage.googleapis.com/v1beta/openai');
     expect(cfg.museModel).toBe('gemini-2.5-flash');
     expect(cfg.museApiKey).toBe('cloud-key');
+
+    expect(
+      parseConfig({ DISCORD_TOKEN: 'tok', DISCORD_CLIENT_ID: '123', AI_MODE: 'local_only' }).aiMode,
+    ).toBe('local_only');
+    expect(
+      parseConfig({ DISCORD_TOKEN: 'tok', DISCORD_CLIENT_ID: '123', AI_MODE: 'disabled' }).aiMode,
+    ).toBe('disabled');
   });
 });

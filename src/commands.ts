@@ -7,7 +7,7 @@ import {
   type GuildMember,
   type Interaction,
 } from 'discord.js';
-import { aiCommandBuilders, handleAiCommand } from './aiCommands.js';
+import { aiCommandBuilders, handleAiCommand, type AiCommandOptions } from './aiCommands.js';
 import type { VoiceAnnouncerManager } from './announcer.js';
 import type { BotConfig } from './config.js';
 import type { MuseConfig } from './museClient.js';
@@ -138,12 +138,13 @@ export function createInteractionHandler(
   manager: VoiceAnnouncerManager,
   museConfig?: MuseConfig,
   discordClientId?: string,
+  aiOptions?: AiCommandOptions,
 ) {
   return async function onInteraction(interaction: Interaction): Promise<void> {
     if (!interaction.isChatInputCommand()) {
       return;
     }
-    await handleSlashCommand(interaction, store, manager, museConfig, discordClientId);
+    await handleSlashCommand(interaction, store, manager, museConfig, discordClientId, aiOptions);
   };
 }
 
@@ -153,6 +154,7 @@ async function handleSlashCommand(
   manager: VoiceAnnouncerManager,
   museConfig?: MuseConfig,
   discordClientId?: string,
+  aiOptions?: AiCommandOptions,
 ): Promise<void> {
   if (!interaction.guildId) {
     await interaction.reply({
@@ -303,5 +305,5 @@ async function handleSlashCommand(
     return;
   }
 
-  await handleAiCommand(interaction, museConfig, discordClientId);
+  await handleAiCommand(interaction, museConfig, discordClientId, aiOptions);
 }

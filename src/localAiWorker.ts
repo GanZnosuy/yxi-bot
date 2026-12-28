@@ -28,7 +28,7 @@ async function main(): Promise<void> {
 
   client.once(Events.ClientReady, (readyClient) => {
     console.log(
-      `Local AI Worker online as ${readyClient.user.tag} -> ${museConfig.baseUrl} (${museConfig.model})`,
+      `Local AI Worker online as ${readyClient.user.tag} -> ${museConfig.baseUrl} (${museConfig.model}, image=${museConfig.imageProvider ?? 'pollinations'})`,
     );
   });
 

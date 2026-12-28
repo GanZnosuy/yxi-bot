@@ -18,7 +18,8 @@ Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
         ($_.CommandLine -notmatch 'install-ai-worker-autostart\.ps1|uninstall-ai-worker-autostart\.ps1') -and
         (
             ($_.Name -match '^(powershell|pwsh)\.exe$' -and $_.CommandLine -match 'watchdog-ai-worker\.ps1' -and $_.CommandLine -match $escapedDir) -or
-            ($_.Name -eq 'node.exe' -and $_.CommandLine -match 'dist\\localAiWorker\.js' -and $_.CommandLine -match $escapedDir)
+            ($_.Name -eq 'cmd.exe' -and $_.CommandLine -match 'ai-worker\.log' -and $_.CommandLine -match $escapedDir) -or
+            ($_.Name -eq 'node.exe' -and $_.CommandLine -match 'dist\\localAiWorker\.js')
         )
     } |
     ForEach-Object {

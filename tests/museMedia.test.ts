@@ -139,6 +139,32 @@ describe('museMedia', () => {
     expect(media.buffer.length).toBe(4);
     expect(progressValues).toEqual([50, 100]);
 
+    const webpBytes = Buffer.from('RIFF\x24\x00\x00\x00WEBP', 'binary');
+    const webpFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'task_webp',
+            status: 'succeeded',
+            model: 'muse-image',
+            result: { data: [{ url: 'http://127.0.0.1:18610/v1/media/img_abc.webp' }] },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(webpBytes, {
+          status: 200,
+          headers: { 'content-type': 'application/octet-stream' },
+        }),
+      );
+    const webpMedia = await generateImageWithMuse({ prompt: 'shiba' }, cfg, {
+      fetchImpl: webpFetch,
+    });
+    expect(webpMedia.mime).toBe('image/webp');
+    expect(webpMedia.filename).toBe('yxi-image.webp');
+
     const failFetch = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: 't2', status: 'queued' }), { status: 200 }))

@@ -236,6 +236,39 @@ async function pollTaskUntilDone(
   throw new Error(`Tạo ${label} quá thời gian chờ (${Math.round(maxWaitMs / 1000)}s).`);
 }
 
+function sniffMimeFromBuffer(buffer: Buffer, url: string, fallback: string): string {
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  if (
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    return 'image/png';
+  }
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (buffer.length >= 4 && buffer.subarray(0, 4).toString('ascii') === 'GIF8') {
+    return 'image/gif';
+  }
+  const cleanUrl = url.split('?')[0].toLowerCase();
+  if (cleanUrl.endsWith('.webp')) return 'image/webp';
+  if (cleanUrl.endsWith('.jpg') || cleanUrl.endsWith('.jpeg')) return 'image/jpeg';
+  if (cleanUrl.endsWith('.png')) return 'image/png';
+  if (cleanUrl.endsWith('.gif')) return 'image/gif';
+  if (cleanUrl.endsWith('.mp4')) return 'video/mp4';
+  if (cleanUrl.endsWith('.webm')) return 'video/webm';
+  return fallback;
+}
+
 async function downloadMedia(
   mediaUrl: string,
   fetchImpl: typeof fetch,
@@ -245,11 +278,15 @@ async function downloadMedia(
   if (!res.ok) {
     throw new Error(`Không tải được tệp media từ Muse2API (HTTP ${res.status}).`);
   }
-  const mime = (res.headers.get('content-type') || fallbackMime).split(';')[0].trim();
+  const headerMime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   const buffer = Buffer.from(await res.arrayBuffer());
   if (buffer.length === 0) {
     throw new Error('Muse2API trả về tệp media rỗng.');
   }
+  const mime =
+    headerMime && headerMime !== 'application/octet-stream'
+      ? headerMime
+      : sniffMimeFromBuffer(buffer, mediaUrl, fallbackMime);
   return { buffer, mime };
 }
 
@@ -278,6 +315,8 @@ export async function generateImageWithMuse(
   if (params.referenceImageDataUrl) {
     body.image = params.referenceImageDataUrl;
   }
+
+  hooks.onStatus?.('🎨 Đang vẽ ảnh bằng Muse AI...');
 
   let task: TaskResponse;
   try {

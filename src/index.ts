@@ -32,6 +32,50 @@ async function main(): Promise<void> {
     // Ignore if OS restricts process priority elevation.
   }
   const config = loadConfig();
+
+  if (config.suiteOnly) {
+    let isReady = false;
+    let suiteHandle: BotSuiteHandle | null = null;
+    let healthServer: HealthServerHandle | null = null;
+    if (config.port !== undefined) {
+      healthServer = await startHealthServer(config.port, () => ({
+        ready: isReady,
+        activeGuilds: suiteHandle?.getActiveBots().length ?? 0,
+      }));
+      console.log(`Health server listening on port ${healthServer.port}`);
+    }
+    suiteHandle = await startBotSuite(config);
+    const active = suiteHandle.getActiveBots();
+    if (active.length === 0) {
+      if (healthServer) {
+        await healthServer.close().catch(() => {});
+      }
+      throw new Error('No suite bots came online in SUITE_ONLY mode.');
+    }
+    isReady = true;
+    console.log(`Bot suite standalone online: ${active.join(', ')}`);
+
+    let shuttingDown = false;
+    const shutdownSuite = async () => {
+      if (shuttingDown) {
+        return;
+      }
+      shuttingDown = true;
+      console.log('Shutting down standalone bot suite...');
+      suiteHandle?.stopAll();
+      if (healthServer) {
+        await healthServer.close().catch(() => {});
+      }
+      process.exit(0);
+    };
+    process.once('SIGINT', () => void shutdownSuite());
+    process.once('SIGTERM', () => void shutdownSuite());
+    process.on('unhandledRejection', (reason) => {
+      console.error('Unhandled rejection:', reason);
+    });
+    return;
+  }
+
   const ffmpeg = await resolveFfmpegPath(config.ffmpegPath);
   console.log(`ffmpeg ready (${ffmpeg.path}): ${ffmpeg.version}`);
 

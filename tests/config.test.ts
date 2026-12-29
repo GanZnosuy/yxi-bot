@@ -11,6 +11,7 @@ describe('parseConfig', () => {
       discordToken: 'tok',
       discordClientId: '123456',
       discordGuildId: undefined,
+      suiteOnly: false,
       ffmpegPath: 'ffmpeg',
       ttsLang: 'vi',
       idleLeaveMs: 300_000,
@@ -76,5 +77,15 @@ describe('parseConfig', () => {
     expect(suiteCfg.mahiruToken).toBe('m-tok');
     expect(suiteCfg.ninoToken).toBe('n-tok');
     expect(suiteCfg.violetToken).toBe('v-tok');
+
+    const standalone = parseConfig({
+      SUITE_ONLY: 'true',
+      MAHIRU_TOKEN: 'm-only',
+    });
+    expect(standalone.suiteOnly).toBe(true);
+    expect(standalone.discordToken).toBe('');
+    expect(standalone.mahiruToken).toBe('m-only');
+
+    expect(() => parseConfig({ SUITE_ONLY: 'true' })).toThrow(/SUITE_ONLY=true requires/);
   });
 });

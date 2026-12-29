@@ -22,10 +22,14 @@ const optionalNonEmptyString = z
 
 export type AiMode = 'auto' | 'local_only' | 'disabled';
 
-const configSchema = z.object({
-  DISCORD_TOKEN: z.string().trim().min(1, 'DISCORD_TOKEN is required'),
-  DISCORD_CLIENT_ID: z.string().trim().min(1, 'DISCORD_CLIENT_ID is required'),
-  DISCORD_GUILD_ID: optionalNonEmptyString,
+const configSchema = z
+  .object({
+    DISCORD_TOKEN: optionalNonEmptyString,
+    DISCORD_CLIENT_ID: optionalNonEmptyString,
+    DISCORD_GUILD_ID: optionalNonEmptyString,
+    SUITE_ONLY: z
+      .preprocess((v) => v === true || v === 'true' || v === '1', z.boolean())
+      .default(false),
   FFMPEG_PATH: z
     .string()
     .trim()
@@ -72,15 +76,42 @@ const configSchema = z.object({
     .enum(['auto', 'local_only', 'disabled'])
     .optional()
     .default('auto'),
-  MAHIRU_TOKEN: optionalNonEmptyString,
-  NINO_TOKEN: optionalNonEmptyString,
-  VIOLET_TOKEN: optionalNonEmptyString,
-});
+    MAHIRU_TOKEN: optionalNonEmptyString,
+    NINO_TOKEN: optionalNonEmptyString,
+    VIOLET_TOKEN: optionalNonEmptyString,
+  })
+  .superRefine((data, ctx) => {
+    if (data.SUITE_ONLY) {
+      if (!data.MAHIRU_TOKEN && !data.NINO_TOKEN && !data.VIOLET_TOKEN) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['MAHIRU_TOKEN'],
+          message: 'SUITE_ONLY=true requires at least one of MAHIRU_TOKEN, NINO_TOKEN, VIOLET_TOKEN',
+        });
+      }
+      return;
+    }
+    if (!data.DISCORD_TOKEN) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DISCORD_TOKEN'],
+        message: 'DISCORD_TOKEN is required',
+      });
+    }
+    if (!data.DISCORD_CLIENT_ID) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DISCORD_CLIENT_ID'],
+        message: 'DISCORD_CLIENT_ID is required',
+      });
+    }
+  });
 
 export interface BotConfig {
   readonly discordToken: string;
   readonly discordClientId: string;
   readonly discordGuildId?: string;
+  readonly suiteOnly: boolean;
   readonly ffmpegPath: string;
   readonly ttsLang: string;
   readonly idleLeaveMs: number;
@@ -115,9 +146,10 @@ export function parseConfig(env: NodeJS.ProcessEnv): BotConfig {
   ).replace(/\/+$/, '');
 
   return {
-    discordToken: parsed.data.DISCORD_TOKEN,
-    discordClientId: parsed.data.DISCORD_CLIENT_ID,
+    discordToken: parsed.data.DISCORD_TOKEN ?? '',
+    discordClientId: parsed.data.DISCORD_CLIENT_ID ?? '',
     discordGuildId: parsed.data.DISCORD_GUILD_ID,
+    suiteOnly: parsed.data.SUITE_ONLY,
     ffmpegPath: parsed.data.FFMPEG_PATH,
     ttsLang: parsed.data.TTS_LANG,
     idleLeaveMs: parsed.data.IDLE_LEAVE_MS,

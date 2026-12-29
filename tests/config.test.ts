@@ -65,5 +65,16 @@ describe('parseConfig', () => {
     expect(
       parseConfig({ DISCORD_TOKEN: 'tok', DISCORD_CLIENT_ID: '123', AI_MODE: 'disabled' }).aiMode,
     ).toBe('disabled');
+
+    const suiteCfg = parseConfig({
+      DISCORD_TOKEN: 'tok',
+      DISCORD_CLIENT_ID: '123',
+      MAHIRU_TOKEN: 'm-tok',
+      NINO_TOKEN: 'n-tok',
+      VIOLET_TOKEN: 'v-tok',
+    });
+    expect(suiteCfg.mahiruToken).toBe('m-tok');
+    expect(suiteCfg.ninoToken).toBe('n-tok');
+    expect(suiteCfg.violetToken).toBe('v-tok');
   });
 });

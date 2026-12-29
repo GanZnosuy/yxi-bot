@@ -72,6 +72,9 @@ const configSchema = z.object({
     .enum(['auto', 'local_only', 'disabled'])
     .optional()
     .default('auto'),
+  MAHIRU_TOKEN: optionalNonEmptyString,
+  NINO_TOKEN: optionalNonEmptyString,
+  VIOLET_TOKEN: optionalNonEmptyString,
 });
 
 export interface BotConfig {
@@ -91,6 +94,9 @@ export interface BotConfig {
   readonly imageProvider: 'pollinations' | 'muse';
   readonly pollinationsApiKey?: string;
   readonly aiMode: AiMode;
+  readonly mahiruToken?: string;
+  readonly ninoToken?: string;
+  readonly violetToken?: string;
 }
 
 export function parseConfig(env: NodeJS.ProcessEnv): BotConfig {
@@ -125,6 +131,9 @@ export function parseConfig(env: NodeJS.ProcessEnv): BotConfig {
     imageProvider: parsed.data.IMAGE_PROVIDER,
     pollinationsApiKey: parsed.data.POLLINATIONS_API_KEY,
     aiMode: parsed.data.AI_MODE,
+    mahiruToken: parsed.data.MAHIRU_TOKEN,
+    ninoToken: parsed.data.NINO_TOKEN,
+    violetToken: parsed.data.VIOLET_TOKEN,
   };
 }
 

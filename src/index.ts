@@ -7,6 +7,7 @@ import { createInteractionHandler, registerCommands } from './commands.js';
 import { loadConfig } from './config.js';
 import { startHealthServer, type HealthServerHandle } from './healthServer.js';
 import { SettingsStore } from './store.js';
+import { startBotSuite, type BotSuiteHandle } from './suite/suiteRunner.js';
 import { checkFfmpeg } from './tts.js';
 
 async function resolveFfmpegPath(preferred: string): Promise<{ path: string; version: string }> {
@@ -47,6 +48,7 @@ async function main(): Promise<void> {
   });
 
   let isReady = false;
+  let suiteHandle: BotSuiteHandle | null = null;
   let healthServer: HealthServerHandle | null = null;
   if (config.port !== undefined) {
     healthServer = await startHealthServer(config.port, () => ({
@@ -82,6 +84,13 @@ async function main(): Promise<void> {
     void manager.prewarmAll(readyClient.guilds.cache).catch((error) => {
       console.warn('Warning: audio pre-warm failed:', error);
     });
+    void startBotSuite(config)
+      .then((handle) => {
+        suiteHandle = handle;
+      })
+      .catch((error) => {
+        console.error('Warning: bot suite startup error:', error);
+      });
     try {
       await registerCommands(config);
     } catch (error) {
@@ -111,6 +120,7 @@ async function main(): Promise<void> {
     }
     shuttingDown = true;
     console.log('Shutting down voice announcer bot...');
+    suiteHandle?.stopAll();
     manager.stopAll();
     if (healthServer) {
       await healthServer.close().catch(() => {});

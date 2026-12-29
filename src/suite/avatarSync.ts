@@ -14,25 +14,56 @@ export async function syncBotAvatarOnce(
   if (!existsSync(avatarPath)) {
     return false;
   }
+
+  let buffer: Buffer;
+  let hash: string;
+  let state: Record<string, string>;
   try {
-    const buffer = readFileSync(avatarPath);
-    const hash = createHash('sha256').update(buffer).digest('hex');
-    const state = readJsonFile<Record<string, string>>(statePath, {});
-    if (state[botKey] === hash) {
-      return false;
-    }
-    await client.user.setAvatar(buffer);
-    writeJsonFileAtomic(statePath, {
-      ...state,
-      [botKey]: hash,
-    });
-    console.log(`[${botKey}] Synced avatar (${hash.slice(0, 8)}).`);
-    return true;
+    buffer = readFileSync(avatarPath);
+    hash = createHash('sha256').update(buffer).digest('hex');
+    state = readJsonFile<Record<string, string>>(statePath, {});
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     console.warn(`[${botKey}] Avatar sync skipped: ${msg}`);
     return false;
   }
+
+  const nextState: Record<string, string> = { ...state };
+  const syncedParts: string[] = [];
+
+  const needsUserAvatar = state[botKey] !== hash || client.user.avatar === null;
+  if (needsUserAvatar) {
+    try {
+      await client.user.setAvatar(buffer);
+      nextState[botKey] = hash;
+      syncedParts.push('avatar');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.warn(`[${botKey}] Bot avatar sync skipped: ${msg}`);
+    }
+  }
+
+  const appIconKey = `${botKey}:appIcon`;
+  const needsAppIcon =
+    typeof client.application?.edit === 'function' && state[appIconKey] !== hash;
+  if (needsAppIcon) {
+    try {
+      await client.application.edit({ icon: buffer });
+      nextState[appIconKey] = hash;
+      syncedParts.push('app icon');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.warn(`[${botKey}] App icon sync skipped: ${msg}`);
+    }
+  }
+
+  if (syncedParts.length === 0) {
+    return false;
+  }
+
+  writeJsonFileAtomic(statePath, nextState);
+  console.log(`[${botKey}] Synced ${syncedParts.join(' + ')} (${hash.slice(0, 8)}).`);
+  return true;
 }
 
 export async function registerBotGlobalCommands(

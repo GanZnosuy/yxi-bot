@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -87,23 +88,98 @@ describe('mahiruBot helpers & suite utilities', () => {
     expect(readJsonFile(file, { ok: false })).toEqual({ ok: false });
   });
 
-  it('syncs bot avatar once per SHA-256 hash and skips duplicate uploads', async () => {
+  it('syncs bot avatar and application icon once per SHA-256 hash and skips duplicates', async () => {
     const dir = makeTempDir();
     const avatar = join(dir, 'avatar.png');
     const state = join(dir, 'hashes.json');
-    writeFileSync(avatar, Buffer.from([137, 80, 78, 71, 1, 2, 3]));
+    const bytes = Buffer.from([137, 80, 78, 71, 1, 2, 3]);
+    writeFileSync(avatar, bytes);
 
     const setAvatar = vi.fn(async () => {});
-    const fakeClient = { user: { setAvatar } } as unknown as Client<true>;
+    const editApp = vi.fn(async () => {});
+    const fakeClient = {
+      user: { setAvatar, avatar: 'existing-hash' },
+      application: { edit: editApp },
+    } as unknown as Client<true>;
 
     expect(await syncBotAvatarOnce(fakeClient, 'mahiru', avatar, state)).toBe(true);
     expect(setAvatar).toHaveBeenCalledTimes(1);
+    expect(setAvatar).toHaveBeenCalledWith(bytes);
+    expect(editApp).toHaveBeenCalledTimes(1);
+    expect(editApp).toHaveBeenCalledWith({ icon: bytes });
 
     expect(await syncBotAvatarOnce(fakeClient, 'mahiru', avatar, state)).toBe(false);
     expect(setAvatar).toHaveBeenCalledTimes(1);
+    expect(editApp).toHaveBeenCalledTimes(1);
 
     expect(await syncBotAvatarOnce(fakeClient, 'mahiru', join(dir, 'missing.png'), state)).toBe(
       false,
     );
+  });
+
+  it('upgrades v1 hash state by syncing only the missing application icon', async () => {
+    const dir = makeTempDir();
+    const avatar = join(dir, 'avatar.png');
+    const state = join(dir, 'hashes.json');
+    const bytes = Buffer.from([137, 80, 78, 71, 9, 8, 7]);
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    writeFileSync(avatar, bytes);
+    writeJsonFileAtomic(state, { mahiru: hash });
+
+    const setAvatar = vi.fn(async () => {});
+    const editApp = vi.fn(async () => {});
+    const fakeClient = {
+      user: { setAvatar, avatar: 'already-set' },
+      application: { edit: editApp },
+    } as unknown as Client<true>;
+
+    expect(await syncBotAvatarOnce(fakeClient, 'mahiru', avatar, state)).toBe(true);
+    expect(setAvatar).not.toHaveBeenCalled();
+    expect(editApp).toHaveBeenCalledTimes(1);
+    expect(editApp).toHaveBeenCalledWith({ icon: bytes });
+    expect(readJsonFile<Record<string, string>>(state, {})).toEqual({
+      mahiru: hash,
+      'mahiru:appIcon': hash,
+    });
+  });
+
+  it('isolates failures between bot avatar sync and application icon sync', async () => {
+    const dir = makeTempDir();
+    const avatar = join(dir, 'avatar.png');
+    const state = join(dir, 'hashes.json');
+    const bytes = Buffer.from([137, 80, 78, 71, 4, 5, 6]);
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    writeFileSync(avatar, bytes);
+
+    const setAvatar = vi.fn(async () => {});
+    const editApp = vi.fn(async () => {
+      throw new Error('app icon forbidden');
+    });
+    const fakeClient = {
+      user: { setAvatar, avatar: null },
+      application: { edit: editApp },
+    } as unknown as Client<true>;
+
+    expect(await syncBotAvatarOnce(fakeClient, 'nino', avatar, state)).toBe(true);
+    expect(setAvatar).toHaveBeenCalledTimes(1);
+    expect(editApp).toHaveBeenCalledTimes(1);
+    expect(readJsonFile<Record<string, string>>(state, {})).toEqual({ nino: hash });
+
+    const setAvatar2 = vi.fn(async () => {
+      throw new Error('avatar rate limited');
+    });
+    const editApp2 = vi.fn(async () => {});
+    const fakeClient2 = {
+      user: { setAvatar: setAvatar2, avatar: null },
+      application: { edit: editApp2 },
+    } as unknown as Client<true>;
+
+    expect(await syncBotAvatarOnce(fakeClient2, 'violet', avatar, state)).toBe(true);
+    expect(setAvatar2).toHaveBeenCalledTimes(1);
+    expect(editApp2).toHaveBeenCalledTimes(1);
+    expect(readJsonFile<Record<string, string>>(state, {})).toEqual({
+      nino: hash,
+      'violet:appIcon': hash,
+    });
   });
 });

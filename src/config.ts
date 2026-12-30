@@ -79,8 +79,24 @@ const configSchema = z
     MAHIRU_TOKEN: optionalNonEmptyString,
     NINO_TOKEN: optionalNonEmptyString,
     VIOLET_TOKEN: optionalNonEmptyString,
+    IDQH_WORKER_URL: optionalNonEmptyString,
+    IDQH_ADMIN_API_KEY: optionalNonEmptyString,
   })
   .superRefine((data, ctx) => {
+    if (Boolean(data.IDQH_WORKER_URL) !== Boolean(data.IDQH_ADMIN_API_KEY)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['IDQH_WORKER_URL'],
+        message: 'IDQH_WORKER_URL and IDQH_ADMIN_API_KEY must both be set together',
+      });
+    }
+    if (data.IDQH_WORKER_URL && !/^https:\/\//i.test(data.IDQH_WORKER_URL)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['IDQH_WORKER_URL'],
+        message: 'IDQH_WORKER_URL must start with https://',
+      });
+    }
     if (data.SUITE_ONLY) {
       if (!data.MAHIRU_TOKEN && !data.NINO_TOKEN && !data.VIOLET_TOKEN) {
         ctx.addIssue({
@@ -128,6 +144,8 @@ export interface BotConfig {
   readonly mahiruToken?: string;
   readonly ninoToken?: string;
   readonly violetToken?: string;
+  readonly idqhWorkerUrl?: string;
+  readonly idqhAdminApiKey?: string;
 }
 
 export function parseConfig(env: NodeJS.ProcessEnv): BotConfig {
@@ -166,6 +184,8 @@ export function parseConfig(env: NodeJS.ProcessEnv): BotConfig {
     mahiruToken: parsed.data.MAHIRU_TOKEN,
     ninoToken: parsed.data.NINO_TOKEN,
     violetToken: parsed.data.VIOLET_TOKEN,
+    idqhWorkerUrl: parsed.data.IDQH_WORKER_URL?.replace(/\/+$/, ''),
+    idqhAdminApiKey: parsed.data.IDQH_ADMIN_API_KEY,
   };
 }
 

@@ -87,5 +87,31 @@ describe('parseConfig', () => {
     expect(standalone.mahiruToken).toBe('m-only');
 
     expect(() => parseConfig({ SUITE_ONLY: 'true' })).toThrow(/SUITE_ONLY=true requires/);
+
+    const idqhCfg = parseConfig({
+      SUITE_ONLY: 'true',
+      VIOLET_TOKEN: 'v-tok',
+      IDQH_WORKER_URL: 'https://idqh.example.workers.dev/',
+      IDQH_ADMIN_API_KEY: 'admin-key',
+    });
+    expect(idqhCfg.idqhWorkerUrl).toBe('https://idqh.example.workers.dev');
+    expect(idqhCfg.idqhAdminApiKey).toBe('admin-key');
+
+    expect(() =>
+      parseConfig({
+        SUITE_ONLY: 'true',
+        VIOLET_TOKEN: 'v-tok',
+        IDQH_WORKER_URL: 'https://idqh.example.workers.dev',
+      }),
+    ).toThrow(/must both be set together/);
+
+    expect(() =>
+      parseConfig({
+        SUITE_ONLY: 'true',
+        VIOLET_TOKEN: 'v-tok',
+        IDQH_WORKER_URL: 'http://insecure.example.com',
+        IDQH_ADMIN_API_KEY: 'admin-key',
+      }),
+    ).toThrow(/https:\/\//);
   });
 });

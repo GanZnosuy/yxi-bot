@@ -57,6 +57,8 @@ export async function startBotSuite(config: BotConfig): Promise<BotSuiteHandle> 
           avatarPath: join(AVATARS_DIR, 'violet.png'),
           avatarStatePath,
           guildId: config.discordGuildId,
+          idqhWorkerUrl: config.idqhWorkerUrl,
+          idqhAdminApiKey: config.idqhAdminApiKey,
         }),
     },
   ];

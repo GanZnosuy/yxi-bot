@@ -6,6 +6,9 @@ export interface XpEntry {
   readonly dayKey?: string;
   readonly chatXpToday?: number;
   readonly voiceXpToday?: number;
+  readonly streamXpToday?: number;
+  readonly streamMinutes?: number;
+  readonly streamXpTotal?: number;
   readonly highlightCountToday?: number;
   readonly inviteCount?: number;
   readonly inviteXpTotal?: number;
@@ -74,6 +77,9 @@ export const CHAT_SLOWMODE_SECONDS = 5;
 
 export const VOICE_XP_PER_MINUTE = 5;
 export const DAILY_VOICE_XP_CAP = 300;
+
+export const STREAM_XP_BONUS_PER_MINUTE = 15;
+export const DAILY_STREAM_XP_CAP = 900;
 
 export const HIGHLIGHT_XP_AMOUNT = 150;
 export const DAILY_HIGHLIGHT_COUNT_CAP = 3;
@@ -151,6 +157,7 @@ function normalizeEntryForDay(prev: XpEntry | undefined, day: string): XpEntry {
     dayKey: day,
     chatXpToday: 0,
     voiceXpToday: 0,
+    streamXpToday: 0,
     highlightCountToday: 0,
   };
 }
@@ -301,6 +308,45 @@ export function awardVoiceXp(
         ...prev,
         xp: nextXp,
         voiceXpToday: used + xpAdded,
+      },
+    },
+  };
+  return {
+    next,
+    awarded: true,
+    xpAdded,
+    levelUp: newLevel > oldLevel ? newLevel : undefined,
+    newMilestones: unlockedMilestonesBetween(oldLevel, newLevel),
+  };
+}
+
+export function awardStreamXp(
+  data: VioletGuildData,
+  userId: string,
+  amount = STREAM_XP_BONUS_PER_MINUTE,
+  nowMs = Date.now(),
+): XpAwardOutcome {
+  const day = vnDayKey(nowMs);
+  const prev = normalizeEntryForDay(data.users[userId], day);
+  const used = prev.streamXpToday ?? 0;
+  const remaining = Math.max(0, DAILY_STREAM_XP_CAP - used);
+  if (remaining <= 0) {
+    return { next: data, awarded: false, xpAdded: 0, newMilestones: [] };
+  }
+  const xpAdded = Math.min(amount, remaining);
+  const oldLevel = levelFromXp(prev.xp);
+  const nextXp = prev.xp + xpAdded;
+  const newLevel = levelFromXp(nextXp);
+  const next: VioletGuildData = {
+    ...data,
+    users: {
+      ...data.users,
+      [userId]: {
+        ...prev,
+        xp: nextXp,
+        streamXpToday: used + xpAdded,
+        streamMinutes: (prev.streamMinutes ?? 0) + 1,
+        streamXpTotal: (prev.streamXpTotal ?? 0) + xpAdded,
       },
     },
   };
@@ -612,6 +658,7 @@ export function buildRankEmbed(
     ? `Quà kế tiếp: **Lv.${nextReward.level}** → **${nextReward.label}** (còn **${Math.max(0, xpForLevel(nextReward.level) - xp)}** XP)`
     : 'Quà cấp độ: **Đã mở khóa hết các mốc Pro!**';
   const statsParts = [
+    entry?.streamXpTotal ? `🎬 Stream: **+${entry.streamXpTotal}** (${entry.streamMinutes ?? 0}p)` : null,
     entry?.highlightXpTotal ? `⭐ Highlight: **+${entry.highlightXpTotal}**` : null,
     entry?.inviteXpTotal ? `👥 Mời bạn: **+${entry.inviteXpTotal}** (${entry.inviteCount ?? 0})` : null,
     entry?.referralXpTotal ? `💎 Giới thiệu Pro: **+${entry.referralXpTotal}**` : null,

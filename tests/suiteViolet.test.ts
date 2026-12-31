@@ -4,6 +4,7 @@ import {
   awardBoostXp,
   awardChatXp,
   awardHighlightXp,
+  awardStreamXp,
   awardVoiceXp,
   BOOST_TIER_DEDUP_MS,
   BOOST_XP_AMOUNT,
@@ -12,6 +13,7 @@ import {
   CHAT_XP_COOLDOWN_MS,
   DAILY_CHAT_XP_CAP,
   DAILY_HIGHLIGHT_COUNT_CAP,
+  DAILY_STREAM_XP_CAP,
   DAILY_VOICE_XP_CAP,
   emptyVioletGuild,
   ensurePendingRewards,
@@ -24,6 +26,7 @@ import {
   processCountingMessage,
   recordInviteJoin,
   recordInviteLeave,
+  STREAM_XP_BONUS_PER_MINUTE,
   updateRewardRecord,
   VOICE_XP_PER_MINUTE,
   xpForLevel,
@@ -96,6 +99,27 @@ describe('violetBot economy & helpers', () => {
     }
     expect(vState.users.u2.xp).toBe(DAILY_VOICE_XP_CAP);
     expect(awardVoiceXp(vState, 'u2', VOICE_XP_PER_MINUTE, baseMs).awarded).toBe(false);
+
+    // Stream bonus XP (+15/min, 900/day cap) works independently of voice cap and resets next VN day.
+    expect(STREAM_XP_BONUS_PER_MINUTE).toBe(15);
+    expect(DAILY_STREAM_XP_CAP).toBe(900);
+    for (let i = 0; i < DAILY_STREAM_XP_CAP / STREAM_XP_BONUS_PER_MINUTE; i += 1) {
+      const r = awardStreamXp(vState, 'u2', STREAM_XP_BONUS_PER_MINUTE, baseMs);
+      expect(r.awarded).toBe(true);
+      vState = r.next;
+    }
+    expect(vState.users.u2.streamXpToday).toBe(DAILY_STREAM_XP_CAP);
+    expect(vState.users.u2.streamMinutes).toBe(60);
+    expect(vState.users.u2.streamXpTotal).toBe(DAILY_STREAM_XP_CAP);
+    expect(vState.users.u2.xp).toBe(DAILY_VOICE_XP_CAP + DAILY_STREAM_XP_CAP);
+    expect(awardStreamXp(vState, 'u2', STREAM_XP_BONUS_PER_MINUTE, baseMs).awarded).toBe(false);
+
+    const nextDayStream = awardStreamXp(vState, 'u2', STREAM_XP_BONUS_PER_MINUTE, baseMs + 86_400_000);
+    expect(nextDayStream.awarded).toBe(true);
+    expect(nextDayStream.next.users.u2.streamXpToday).toBe(STREAM_XP_BONUS_PER_MINUTE);
+
+    const streamEmbed = buildRankEmbed('Streamer', vState.users.u2, 1).toJSON();
+    expect(streamEmbed.description).toContain('Stream: **+900** (60p)');
   });
 
   it('awards highlight XP (+150, max 3/day)', () => {

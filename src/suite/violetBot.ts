@@ -22,6 +22,7 @@ import {
   awardBoostXp,
   awardChatXp,
   awardHighlightXp,
+  awardStreamXp,
   awardVoiceXp,
   BOOST_XP_AMOUNT,
   buildRankEmbed,
@@ -29,6 +30,7 @@ import {
   CHAT_XP_AMOUNT,
   DAILY_CHAT_XP_CAP,
   DAILY_HIGHLIGHT_COUNT_CAP,
+  DAILY_STREAM_XP_CAP,
   DAILY_VOICE_XP_CAP,
   emptyVioletGuild,
   ensurePendingRewards,
@@ -40,6 +42,7 @@ import {
   recordInviteJoin,
   recordInviteLeave,
   REFERRAL_ORDER_XP,
+  STREAM_XP_BONUS_PER_MINUTE,
   updateRewardRecord,
   VOICE_XP_PER_MINUTE,
   type RewardClaimRecord,
@@ -400,17 +403,37 @@ export async function startVioletBot(opts: VioletBotOptions): Promise<{ name: st
       let gData = getGuild(guild.id);
       let changed = false;
       const leveled: Array<{ readonly userId: string; readonly hasMilestone: boolean }> = [];
+      const humanCounts = new Map<string, number>();
+      for (const state of guild.voiceStates.cache.values()) {
+        if (!state.channelId || state.member?.user.bot) {
+          continue;
+        }
+        humanCounts.set(state.channelId, (humanCounts.get(state.channelId) ?? 0) + 1);
+      }
       for (const state of guild.voiceStates.cache.values()) {
         if (!state.channelId || state.selfDeaf || state.member?.user.bot) {
           continue;
         }
+        let userHasMilestone = false;
+        let userLeveled = false;
         const outcome = awardVoiceXp(gData, state.id, VOICE_XP_PER_MINUTE, now);
         if (outcome.awarded) {
           gData = outcome.next;
           changed = true;
-          if (outcome.levelUp || outcome.newMilestones.length > 0) {
-            leveled.push({ userId: state.id, hasMilestone: outcome.newMilestones.length > 0 });
+          userLeveled = Boolean(outcome.levelUp);
+          userHasMilestone = outcome.newMilestones.length > 0;
+        }
+        if (state.streaming && (humanCounts.get(state.channelId) ?? 0) >= 2) {
+          const streamOutcome = awardStreamXp(gData, state.id, STREAM_XP_BONUS_PER_MINUTE, now);
+          if (streamOutcome.awarded) {
+            gData = streamOutcome.next;
+            changed = true;
+            userLeveled = userLeveled || Boolean(streamOutcome.levelUp);
+            userHasMilestone = userHasMilestone || streamOutcome.newMilestones.length > 0;
           }
+        }
+        if (userLeveled || userHasMilestone) {
+          leveled.push({ userId: state.id, hasMilestone: userHasMilestone });
         }
       }
       if (changed) {
@@ -562,6 +585,7 @@ export async function startVioletBot(opts: VioletBotOptions): Promise<{ name: st
         '**Bảng điểm XP server:**',
         `• Chat: **+${CHAT_XP_AMOUNT} XP / phút** (tối đa ${DAILY_CHAT_XP_CAP}/ngày, slowmode ${CHAT_SLOWMODE_SECONDS}s)`,
         `• Voice: **+${VOICE_XP_PER_MINUTE} XP / phút** (tối đa ${DAILY_VOICE_XP_CAP}/ngày)`,
+        `• Stream (share màn hình ≥2 người): **+${STREAM_XP_BONUS_PER_MINUTE} XP / phút bonus** (tổng ${VOICE_XP_PER_MINUTE + STREAM_XP_BONUS_PER_MINUTE} XP/phút, tối đa ${DAILY_STREAM_XP_CAP} bonus/ngày)`,
         `• Highlight ⭐/🔥: **+${HIGHLIGHT_XP_AMOUNT} XP / tin** (tối đa ${DAILY_HIGHLIGHT_COUNT_CAP}/ngày)`,
         `• Mời bạn vào server: **+${INVITE_JOIN_XP} XP / bạn** (nick ≥ 7 ngày, rời < 7 ngày bị trừ)`,
         `• Boost server: **+${BOOST_XP_AMOUNT.toLocaleString('vi-VN')} XP / lần boost**`,
